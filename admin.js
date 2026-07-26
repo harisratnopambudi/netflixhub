@@ -1540,7 +1540,7 @@ async function loginWithEmailKV(email) {
             });
             showToast(`Selamat datang, ${result.email}!`);
         } else {
-            showLoginError(result.error || `Akses ditolak: Email ${email} tidak terdaftar active di Cloudflare KV.`);
+            showLoginError(result.error || `Akses ditolak: Email ${email} tidak memiliki izin akses Admin.`);
         }
     } catch (err) {
         console.error('Login error:', err);
