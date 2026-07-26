@@ -8,6 +8,7 @@
 const ADMIN_CONFIG = {
     API_URL: 'https://script.google.com/macros/s/AKfycby_HdfwsgMzwLEPQ4Cb59ueHGSfBMEbn2V7EAcYUJsBs6lHzemZ3k7ANOZ6Y0iM8TxZ/exec',
     WORKER_URL: 'https://netflix-access-api.harisratnopambudi.workers.dev',
+    GOOGLE_CLIENT_ID: '635273386003-con6sdasoubhhhqq684uc4g606aqmh3f.apps.googleusercontent.com',
     SESSION_KEY: 'netflix_admin_session'
 };
 
