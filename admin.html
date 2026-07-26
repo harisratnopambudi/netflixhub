@@ -37,6 +37,9 @@
         }
     </script>
 
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -197,11 +200,18 @@
                     <span class="text-white/20 text-xl font-light">|</span>
                     <span class="text-netflix-gray text-sm font-medium uppercase">Admin</span>
                 </a>
-                <button id="logout-btn" onclick="logout()" style="display: none;"
-                    class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-netflix-gray hover:text-white border border-white/10 hover:border-primary/50 rounded-md transition-all">
-                    <span class="material-symbols-outlined text-[16px]">logout</span>
-                    Logout
-                </button>
+                <div class="flex items-center gap-2" id="admin-actions" style="display: none;">
+                    <button onclick="openAdminKVModal()" 
+                        class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-netflix-gray hover:text-white border border-white/10 hover:border-primary/50 rounded-md transition-all">
+                        <span class="material-symbols-outlined text-[16px]">manage_accounts</span>
+                        Kelola Admin KV
+                    </button>
+                    <button id="logout-btn" onclick="logout()"
+                        class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-netflix-gray hover:text-white border border-white/10 hover:border-primary/50 rounded-md transition-all">
+                        <span class="material-symbols-outlined text-[16px]">logout</span>
+                        Logout
+                    </button>
+                </div>
             </div>
         </div>
     </header>
@@ -211,24 +221,21 @@
 
         <!-- Login Section -->
         <div id="login-section" class="flex items-center justify-center min-h-[400px]">
-            <div class="w-full max-w-sm p-6 bg-surface-dark rounded-xl border border-white/5">
-                <div class="text-center mb-6">
-                    <span class="material-symbols-outlined text-4xl text-primary mb-2">lock</span>
-                    <h2 class="text-xl font-bold">Admin Access</h2>
-                    <p class="text-sm text-netflix-gray mt-1">Masukkan password untuk akses</p>
+            <div class="w-full max-w-sm p-6 bg-surface-dark rounded-xl border border-white/5 shadow-2xl text-center">
+                <div class="mb-6">
+                    <div class="w-16 h-16 mx-auto mb-3 bg-white/5 border border-white/10 rounded-full flex items-center justify-center text-primary">
+                        <span class="material-symbols-outlined text-3xl">admin_panel_settings</span>
+                    </div>
+                    <h2 class="text-xl font-bold text-white">Admin Dashboard Access</h2>
+                    <p class="text-xs text-netflix-gray mt-1">Masuk dengan akun Google/Gmail yang terdaftar di Cloudflare KV</p>
                 </div>
-                <form onsubmit="handleLogin(event)">
-                    <input type="password" id="password-input" placeholder="Password" required
-                        class="w-full px-4 py-3 bg-background-dark border border-white/10 rounded-lg text-white placeholder-netflix-gray/50 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none mb-4">
-                    <button type="submit" id="login-btn"
-                        class="w-full py-3 bg-primary hover:bg-primary-dark text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2">
-                        <span id="login-text">Login</span>
-                        <div id="login-spinner"
-                            class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full spinner"
-                            style="display:none;"></div>
-                    </button>
-                    <p id="login-error" class="text-primary text-sm text-center mt-3"></p>
-                </form>
+
+                <div class="flex justify-center my-4">
+                    <!-- Single Official Google Sign In Button Container -->
+                    <div id="g_id_signin"></div>
+                </div>
+
+                <p id="login-error" class="text-primary text-xs text-center mt-4 font-medium"></p>
             </div>
         </div>
 
@@ -470,6 +477,35 @@
                     class="flex-1 py-2 border border-white/10 text-netflix-gray hover:text-white rounded-lg text-sm">Batal</button>
                 <button id="confirm-delete-btn"
                     class="flex-1 py-2 bg-primary hover:bg-primary-dark text-white rounded-lg text-sm font-semibold">Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin KV Emails Management Modal -->
+    <div class="modal-overlay" id="admin-kv-overlay" onclick="closeAdminKVModal()">
+        <div class="w-full max-w-md p-5 bg-surface-dark rounded-xl border border-white/10" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary">manage_accounts</span>
+                    <h3 class="font-semibold text-white">Kelola Email Admin (Cloudflare KV)</h3>
+                </div>
+                <button onclick="closeAdminKVModal()" class="text-netflix-gray hover:text-white">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            
+            <form onsubmit="handleAddAdminEmail(event)" class="flex gap-2 mb-4">
+                <input type="email" id="new-admin-email" placeholder="Tambah email admin baru..." required
+                    class="flex-1 px-3 py-2 bg-background-dark border border-white/10 rounded-lg text-sm text-white placeholder-netflix-gray/50 focus:border-primary focus:outline-none">
+                <button type="submit" class="px-4 py-2 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap">
+                    + Tambah
+                </button>
+            </form>
+
+            <div class="text-xs text-netflix-gray mb-2">Daftar Email yang Boleh Login Admin:</div>
+            <div id="admin-emails-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                <!-- List email admin terdaftar -->
+                <div class="text-xs text-netflix-gray italic">Memuat data...</div>
             </div>
         </div>
     </div>
