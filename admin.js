@@ -7,6 +7,7 @@
 // ============================================
 const ADMIN_CONFIG = {
     API_URL: 'https://script.google.com/macros/s/AKfycby_HdfwsgMzwLEPQ4Cb59ueHGSfBMEbn2V7EAcYUJsBs6lHzemZ3k7ANOZ6Y0iM8TxZ/exec',
+    WORKER_URL: 'https://netflix-access-api.harisratnopambudi.workers.dev',
     SESSION_KEY: 'netflix_admin_session'
 };
 
@@ -17,7 +18,6 @@ const FONNTE_CONFIG = {
     // Pengaturan pengingat otomatis
     AUTO_REMINDER: {
         enabled: false, // DISABLED: Karena sudah pindah ke Server-Side (Google Apps Script)
-        // daysBeforeDue tidak lagi digunakan karena logika diubah menjadi H sampai H+5
         reminderKey: 'netflix_last_reminder' // Key localStorage untuk tracking
     }
 };
@@ -28,11 +28,12 @@ const FONNTE_CONFIG = {
 const adminElements = {
     loginSection: document.getElementById('login-section'),
     dashboardSection: document.getElementById('dashboard-section'),
-    passwordInput: document.getElementById('password-input'),
+    emailInput: document.getElementById('email-input'),
     loginBtn: document.getElementById('login-btn'),
     loginText: document.getElementById('login-text'),
     loginSpinner: document.getElementById('login-spinner'),
     loginError: document.getElementById('login-error'),
+    adminActions: document.getElementById('admin-actions'),
     logoutBtn: document.getElementById('logout-btn'),
     subscriptionsContainer: document.getElementById('subscriptions-container'),
     modalOverlay: document.getElementById('modal-overlay'),
@@ -1462,6 +1463,292 @@ function filterReminderList() {
     });
 
     listContainer.innerHTML = html;
+}
+
+// ============================================
+// Auth & Gmail Admin KV Logic
+// ============================================
+
+async function handleLogin(event) {
+    if (event) event.preventDefault();
+    handleGoogleSignInClick();
+}
+
+/**
+ * Google Sign In Handler
+ */
+function handleGoogleSignInClick() {
+    if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+        try {
+            google.accounts.id.initialize({
+                client_id: ADMIN_CONFIG.GOOGLE_CLIENT_ID || '1081519782928-dummy.apps.googleusercontent.com',
+                callback: handleGoogleCredentialResponse,
+                auto_select: false
+            });
+
+            google.accounts.id.prompt((notification) => {
+                if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+                    // Coba render tombol resmi jika One-Tap tidak langsung terbuka
+                    const container = document.getElementById('g_id_signin');
+                    if (container && container.children.length === 0) {
+                        google.accounts.id.renderButton(container, {
+                            theme: 'outline',
+                            size: 'large',
+                            type: 'standard',
+                            text: 'signin_with'
+                        });
+                    }
+                }
+            });
+            return;
+        } catch (e) {
+            console.log('Google Accounts ID prompt notice:', e);
+        }
+    }
+    showLoginError('Memuat Google Sign-In... silakan klik lagi dalam beberapa detik.');
+}
+
+async function loginWithEmailKV(email) {
+    if (!email) {
+        showLoginError('Email Google tidak ditemukan.');
+        return;
+    }
+
+    setLoginLoading(true);
+    showLoginError('');
+
+    try {
+        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email })
+        });
+
+        const result = await response.json();
+
+        if (result.success) {
+            sessionStorage.setItem(ADMIN_CONFIG.SESSION_KEY, JSON.stringify({
+                email: result.email,
+                token: result.token
+            }));
+            showDashboard();
+            loadSubscriptions().then(() => {
+                setTimeout(() => {
+                    sendAutoReminders();
+                }, 2000);
+            });
+            showToast(`Selamat datang, ${result.email}!`);
+        } else {
+            showLoginError(result.error || `Akses ditolak: Email ${email} tidak terdaftar active di Cloudflare KV.`);
+        }
+    } catch (err) {
+        console.error('Login error:', err);
+        showLoginError('Gagal terhubung ke Cloudflare Worker API.');
+    } finally {
+        setLoginLoading(false);
+    }
+}
+
+function handleGoogleCredentialResponse(response) {
+    try {
+        // Decode JWT token dari Google
+        const base64Url = response.credential.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function (c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+
+        const payload = JSON.parse(jsonPayload);
+        if (payload && payload.email) {
+            loginWithEmailKV(payload.email.toLowerCase());
+        }
+    } catch (e) {
+        console.error('JWT Decode Error:', e);
+        showLoginError('Gagal membaca kredensial Google.');
+    }
+}
+
+// Auto-render Google Sign-In button on page load
+window.addEventListener('load', function () {
+    setTimeout(initGoogleGIS, 500);
+});
+
+function initGoogleGIS() {
+    if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+        try {
+            google.accounts.id.initialize({
+                client_id: ADMIN_CONFIG.GOOGLE_CLIENT_ID || '1081519782928-dummy.apps.googleusercontent.com',
+                callback: handleGoogleCredentialResponse,
+                auto_select: false
+            });
+            const container = document.getElementById('g_id_signin');
+            if (container && container.children.length === 0) {
+                google.accounts.id.renderButton(container, {
+                    theme: 'outline',
+                    size: 'large',
+                    type: 'standard',
+                    text: 'signin_with',
+                    shape: 'rectangular',
+                    logo_alignment: 'left'
+                });
+            }
+        } catch (e) {
+            console.log('GIS auto-render notice:', e);
+        }
+    }
+}
+
+function showLogin() {
+    if (adminElements.loginSection) adminElements.loginSection.style.display = 'flex';
+    if (adminElements.dashboardSection) adminElements.dashboardSection.style.display = 'none';
+    const actions = document.getElementById('admin-actions');
+    if (actions) actions.style.display = 'none';
+    setTimeout(initGoogleGIS, 100);
+}
+
+function showDashboard() {
+    if (adminElements.loginSection) adminElements.loginSection.style.display = 'none';
+    if (adminElements.dashboardSection) adminElements.dashboardSection.style.display = 'block';
+    const actions = document.getElementById('admin-actions');
+    if (actions) actions.style.display = 'flex';
+}
+
+function logout() {
+    sessionStorage.removeItem(ADMIN_CONFIG.SESSION_KEY);
+    showLogin();
+    showToast('Berhasil logout');
+}
+
+function setLoginLoading(loading) {
+    const loginText = document.getElementById('google-login-text') || document.getElementById('login-text');
+    const loginSpinner = document.getElementById('google-login-spinner') || document.getElementById('login-spinner');
+    const loginBtn = document.getElementById('google-login-btn') || document.getElementById('login-btn');
+
+    if (loading) {
+        if (loginText) loginText.style.display = 'none';
+        if (loginSpinner) loginSpinner.style.display = 'block';
+        if (loginBtn) loginBtn.disabled = true;
+    } else {
+        if (loginText) loginText.style.display = 'inline';
+        if (loginSpinner) loginSpinner.style.display = 'none';
+        if (loginBtn) loginBtn.disabled = false;
+    }
+}
+
+function showLoginError(msg) {
+    const loginError = document.getElementById('login-error');
+    if (loginError) loginError.textContent = msg;
+}
+
+// KV Admin Email Management Functions
+async function openAdminKVModal() {
+    const overlay = document.getElementById('admin-kv-overlay');
+    if (overlay) {
+        overlay.classList.add('show');
+        await loadAdminEmailsList();
+    }
+}
+
+function closeAdminKVModal() {
+    const overlay = document.getElementById('admin-kv-overlay');
+    if (overlay) {
+        overlay.classList.remove('show');
+    }
+}
+
+async function loadAdminEmailsList() {
+    const listContainer = document.getElementById('admin-emails-list');
+    if (!listContainer) return;
+
+    listContainer.innerHTML = '<div class="text-xs text-netflix-gray italic">Memuat data...</div>';
+
+    try {
+        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/allowed-emails`);
+        const result = await response.json();
+
+        if (result.success && result.emails) {
+            if (result.emails.length === 0) {
+                listContainer.innerHTML = '<div class="text-xs text-netflix-gray">Belum ada email terdaftar di KV.</div>';
+                return;
+            }
+
+            let html = '';
+            result.emails.forEach(item => {
+                const emailStr = typeof item === 'object' ? item.email : item;
+                const statusStr = typeof item === 'object' ? (item.status || 'active') : 'active';
+                const isActive = statusStr.toLowerCase() === 'active';
+
+                html += `
+                    <div class="flex items-center justify-between p-2 bg-background-dark/50 border border-white/5 rounded-lg text-xs">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-white font-mono truncate">${escapeHtml(emailStr)}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${isActive ? 'bg-green-500/20 text-green-400 border border-green-500/30' : 'bg-gray-500/20 text-gray-400 border border-gray-500/30'}">
+                                ${escapeHtml(statusStr)}
+                            </span>
+                        </div>
+                        <button onclick="handleRemoveAdminEmail('${escapeHtml(emailStr)}')" class="text-red-400 hover:text-red-300 p-1 hover:bg-red-500/10 rounded transition-colors ml-2" title="Hapus Email">
+                            <span class="material-symbols-outlined text-[14px]">delete</span>
+                        </button>
+                    </div>
+                `;
+            });
+            listContainer.innerHTML = html;
+        } else {
+            listContainer.innerHTML = '<div class="text-xs text-red-400">Gagal memuat data KV.</div>';
+        }
+    } catch (e) {
+        console.error('Error loading admin emails:', e);
+        listContainer.innerHTML = '<div class="text-xs text-red-400">Gagal koneksi ke Cloudflare Worker.</div>';
+    }
+}
+
+async function handleAddAdminEmail(event) {
+    if (event) event.preventDefault();
+    const input = document.getElementById('new-admin-email');
+    const newEmail = input ? input.value.trim().toLowerCase() : '';
+
+    if (!newEmail) return;
+
+    try {
+        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/add-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: newEmail })
+        });
+        const result = await response.json();
+
+        if (result.success) {
+            showToast(result.message || 'Email berhasil ditambahkan');
+            if (input) input.value = '';
+            await loadAdminEmailsList();
+        } else {
+            showToast(result.error || 'Gagal menambahkan email', true);
+        }
+    } catch (e) {
+        showToast('Gagal koneksi ke Worker', true);
+    }
+}
+
+async function handleRemoveAdminEmail(email) {
+    if (!confirm(`Hapus ${email} dari daftar admin?`)) return;
+
+    try {
+        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/remove-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email })
+        });
+        const result = await response.json();
+
+        if (result.success) {
+            showToast(result.message || 'Email dihapus');
+            await loadAdminEmailsList();
+        } else {
+            showToast(result.error || 'Gagal menghapus email', true);
+        }
+    } catch (e) {
+        showToast('Gagal koneksi ke Worker', true);
+    }
 }
 
 // ============================================
