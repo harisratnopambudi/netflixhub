@@ -7,8 +7,9 @@
 // KONFIGURASI
 // ============================================
 const CONFIG = {
-    // API URL utama
+    // API URL utama (Cloudflare Worker utama, Google Apps Script sebagai fallback)
     API_URLS: [
+        'https://netflix-access-api.harisratnopambudi.workers.dev/api/data',
         'https://script.google.com/macros/s/AKfycby_HdfwsgMzwLEPQ4Cb59ueHGSfBMEbn2V7EAcYUJsBs6lHzemZ3k7ANOZ6Y0iM8TxZ/exec',
     ]
 };
@@ -255,9 +256,9 @@ function renderCards(data, searchQuery = '') {
         });
     });
 
-    // Sort by date (newest first) and limit to 4 cards
+    // Sort by date (newest first) and limit to 5 cards
     cards.sort((a, b) => b.sortDate - a.sortDate);
-    const displayCards = cards.slice(0, 10);
+    const displayCards = cards.slice(0, 5);
 
     // Hide loading state
     if (elements.loadingState) {
@@ -336,18 +337,22 @@ function createOTPCard(item) {
 }
 
 /**
- * Create Temporary Access card HTML - Horizontal compact layout
+ * Create Temporary Access card HTML - Clean compact layout
  */
 function createTempAccessCard(item) {
     const timeAgo = formatTimeAgo(item.date);
 
-    let badgeDisplay = formatAccountName(item.account);
-    let deviceInfo = '';
+    let mainText = item.account ? formatAccountName(item.account) : 'Akses Sementara';
+    let subText = '';
 
     if (item.requester) {
-        badgeDisplay = item.requester.name;
-        if (item.requester.device) {
-            deviceInfo = `dari ${item.requester.device}`;
+        if (typeof item.requester === 'object') {
+            mainText = item.requester.name || mainText;
+            if (item.requester.device) {
+                subText = `dari ${item.requester.device}`;
+            }
+        } else if (typeof item.requester === 'string') {
+            mainText = item.requester;
         }
     }
 
@@ -361,13 +366,13 @@ function createTempAccessCard(item) {
                             <span class="text-[10px] font-bold text-amber-500 tracking-widest uppercase">TEMPORARY ACCESS</span>
                             <span class="text-[9px] text-netflix-gray/60">${timeAgo}</span>
                         </div>
-                        <div class="text-xs font-semibold text-white truncate">${escapeHtml(badgeDisplay)}</div>
-                        ${deviceInfo ? `<div class="text-[10px] text-netflix-gray truncate">${escapeHtml(deviceInfo)}</div>` : ''}
-                        <div class="mt-1 text-[9px] text-amber-500/80 italic animate-pulse">* Link kadaluwarsa dlm 15 menit</div>
+                        <div class="text-xs font-semibold text-white truncate">${escapeHtml(mainText)}</div>
+                        ${subText ? `<div class="text-[10px] text-netflix-gray truncate">${escapeHtml(subText)}</div>` : ''}
+                        <div class="mt-1 text-[9px] text-amber-500/80 italic animate-pulse">* Link akan kedaluwarsa setelah 15 menit.</div>
                     </div>
-                    <a href="${item.link}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 px-2 py-2 bg-amber-500/10 hover:bg-amber-600 text-amber-400 hover:text-white border border-amber-500/20 hover:border-amber-600 rounded-md transition-all duration-200 text-xs font-semibold active:scale-95 whitespace-nowrap">
+                    <a href="${item.link}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 px-3 py-2 bg-amber-500/10 hover:bg-amber-600 text-amber-400 hover:text-white border border-amber-500/20 hover:border-amber-600 rounded-md transition-all duration-200 text-xs font-semibold active:scale-95 whitespace-nowrap">
                         <span class="material-symbols-outlined text-[16px]">bolt</span>
-                        Buka
+                        Dapatkan Kode
                     </a>
                 </div>
             </div>
@@ -376,9 +381,8 @@ function createTempAccessCard(item) {
 }
 
 /**
- * Create Household Confirm card HTML - Horizontal compact layout
+ * Create Household Confirm card HTML - Clean compact layout
  */
-
 function createHouseholdConfirmCard(item) {
     const timeAgo = formatTimeAgo(item.date);
 
@@ -388,9 +392,13 @@ function createHouseholdConfirmCard(item) {
 
     // If requester info is present, use it
     if (item.requester) {
-        mainText = item.requester.name;
-        if (item.requester.device) {
-            subText = `dari ${item.requester.device}`;
+        if (typeof item.requester === 'object') {
+            mainText = item.requester.name || mainText;
+            if (item.requester.device) {
+                subText = `dari ${item.requester.device}`;
+            }
+        } else if (typeof item.requester === 'string') {
+            mainText = item.requester;
         }
     }
 
