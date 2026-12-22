@@ -17,10 +17,10 @@ Dashboard untuk menampilkan kode akses Netflix secara otomatis dari Gmail.
 3. Deploy → New Deployment → Web App → "Anyone"
 4. Copy URL dan paste ke `script.js`
 
-### 2. Deploy ke GitHub Pages
+### 2. Deploy ke hosting (cPanel)
 
-1. Push ke repository
-2. Settings → Pages → Deploy from branch (main)
+1. Upload `index.html`, `admin.html`, `help.html`, `privacy.html`, `terms.html`, `admin.js`, `script.js`, `style.css` ke folder subdomain
+2. DNS: A `netflixhub` ke IP hosting
 3. Akses: `https://netflixhub.harisdevlab.my.id/`
 
 ## 📁 Files
