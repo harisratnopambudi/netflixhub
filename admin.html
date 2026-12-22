@@ -204,7 +204,7 @@
                     <button onclick="openAdminKVModal()" 
                         class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-netflix-gray hover:text-white border border-white/10 hover:border-primary/50 rounded-md transition-all">
                         <span class="material-symbols-outlined text-[16px]">manage_accounts</span>
-                        Kelola Admin KV
+                        Pengaturan
                     </button>
                     <button id="logout-btn" onclick="logout()"
                         class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-netflix-gray hover:text-white border border-white/10 hover:border-primary/50 rounded-md transition-all">
@@ -483,11 +483,11 @@
 
     <!-- Admin KV Emails Management Modal -->
     <div class="modal-overlay" id="admin-kv-overlay" onclick="closeAdminKVModal()">
-        <div class="w-full max-w-md p-5 bg-surface-dark rounded-xl border border-white/10" onclick="event.stopPropagation()">
+        <div class="w-full max-w-md max-h-[90vh] overflow-y-auto p-5 bg-surface-dark rounded-xl border border-white/10" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between mb-4">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary">manage_accounts</span>
-                    <h3 class="font-semibold text-white">Kelola Email Admin (Cloudflare KV)</h3>
+                    <h3 class="font-semibold text-white">Pengaturan Admin</h3>
                 </div>
                 <button onclick="closeAdminKVModal()" class="text-netflix-gray hover:text-white">
                     <span class="material-symbols-outlined">close</span>
@@ -506,6 +506,22 @@
             <div id="admin-emails-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
                 <!-- List email admin terdaftar -->
                 <div class="text-xs text-netflix-gray italic">Memuat data...</div>
+            </div>
+
+            <form onsubmit="saveSettings(event)" class="space-y-3 mt-5 pt-4 border-t border-white/10">
+                <label class="block text-xs text-netflix-gray">Password Netflix (untuk pesan ke pelanggan)
+                    <input type="password" id="set-netflix-password" autocomplete="new-password" class="w-full px-3 py-2 bg-background-dark border border-white/10 rounded-lg text-sm text-white placeholder-netflix-gray/50 focus:border-primary focus:outline-none mt-1"></label>
+                <label class="block text-xs text-netflix-gray">Token Fonnte
+                    <input type="password" id="set-fonnte-token" autocomplete="off" class="w-full px-3 py-2 bg-background-dark border border-white/10 rounded-lg text-sm text-white placeholder-netflix-gray/50 focus:border-primary focus:outline-none mt-1"></label>
+                <label class="flex items-center gap-2 text-xs text-white">
+                    <input type="checkbox" id="set-auto-reminder" class="rounded bg-background-dark border-white/20 text-primary">
+                    Kirim pengingat WhatsApp otomatis setiap hari</label>
+                <button type="submit" class="w-full px-4 py-2 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-lg">Simpan pengaturan</button>
+            </form>
+
+            <div class="mt-4 pt-4 border-t border-white/10">
+                <button type="button" onclick="importSheet()" class="w-full px-4 py-2 border border-white/15 hover:bg-white/5 text-white text-xs font-semibold rounded-lg">Impor data dari spreadsheet lama</button>
+                <p id="import-result" class="text-xs text-netflix-gray mt-2"></p>
             </div>
         </div>
     </div>

@@ -6,22 +6,25 @@
 // KONFIGURASI
 // ============================================
 const ADMIN_CONFIG = {
-    API_URL: 'https://script.google.com/macros/s/AKfycby_HdfwsgMzwLEPQ4Cb59ueHGSfBMEbn2V7EAcYUJsBs6lHzemZ3k7ANOZ6Y0iM8TxZ/exec',
-    WORKER_URL: 'https://netflix-access-api.harisratnopambudi.workers.dev',
-    GOOGLE_CLIENT_ID: '635273386003-con6sdasoubhhhqq684uc4g606aqmh3f.apps.googleusercontent.com',
-    SESSION_KEY: 'netflix_admin_session'
+    API_URL: 'api.php',
+    GOOGLE_CLIENT_ID: '635273386003-con6sdasoubhhhqq684uc4g606aqmh3f.apps.googleusercontent.com'
 };
 
-// Konfigurasi WhatsApp Fonnte
-const FONNTE_CONFIG = {
-    API_URL: 'https://api.fonnte.com/send',
-    TOKEN: 'xWdz6BLu6RxaBKfCkCAWS4wayMZSGa',
-    // Pengaturan pengingat otomatis
-    AUTO_REMINDER: {
-        enabled: false, // DISABLED: Karena sudah pindah ke Server-Side (Google Apps Script)
-        reminderKey: 'netflix_last_reminder' // Key localStorage untuk tracking
+/** Panggil API di hosting. Sesi login disimpan server lewat cookie HttpOnly. */
+async function api(action, data = {}) {
+    const response = await fetch(ADMIN_CONFIG.API_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...data, action })
+    });
+    const result = await response.json();
+    if (response.status === 401 && action !== 'login' && action !== 'me') {
+        showLogin();
+        showLoginError('Sesi berakhir, silakan login lagi.');
     }
-};
+    return result;
+}
 
 // ============================================
 // DOM Elements
@@ -72,7 +75,7 @@ function openPaymentModal(email) {
     emailInput.value = email;
 
     // Check if there's an existing value
-    const savedDate = localStorage.getItem(`netflix_payment_${email}`);
+    const savedDate = accountPayments[email];
     if (savedDate) {
         dateInput.value = savedDate;
     } else {
@@ -87,17 +90,22 @@ function closePaymentModal() {
     overlay.classList.remove('show');
 }
 
-function handlePaymentSubmit(event) {
+async function handlePaymentSubmit(event) {
     event.preventDefault();
 
     const email = document.getElementById('payment-email').value;
     const date = document.getElementById('payment-date').value;
+    if (!email || !date) return;
 
-    if (email && date) {
-        localStorage.setItem(`netflix_payment_${email}`, date);
+    try {
+        const result = await api('saveAccountPayment', { email, date });
+        if (!result.success) throw new Error(result.error);
+        accountPayments[email] = date;
         closePaymentModal();
-        renderSubscriptions(); // Refresh UI
+        renderSubscriptions();
         showToast('Info pembayaran disimpan');
+    } catch (error) {
+        showToast('Gagal menyimpan: ' + error.message, true);
     }
 }
 
@@ -108,68 +116,11 @@ function handlePaymentSubmit(event) {
 // State
 // ============================================
 let subscriptions = [];
+let accountPayments = {};
 let isEditing = false;
 let currentView = 'list';
 let calendarDate = new Date();
 let netflixPassword = '';
-
-// ============================================
-// Authentication
-// ============================================
-
-async function handleLogin(event) {
-    event.preventDefault();
-
-    const password = adminElements.passwordInput.value;
-    if (!password) return;
-
-    // Show loading
-    adminElements.loginBtn.disabled = true;
-    adminElements.loginText.style.display = 'none';
-    adminElements.loginSpinner.style.display = 'block';
-    adminElements.loginError.textContent = '';
-
-    try {
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?action=verifyPassword&password=${encodeURIComponent(password)}`);
-        const result = await response.json();
-
-        if (result.success && result.valid) {
-            // Login success
-            sessionStorage.setItem(ADMIN_CONFIG.SESSION_KEY, 'true');
-            showDashboard();
-            loadSubscriptions();
-        } else {
-            adminElements.loginError.textContent = 'Password salah!';
-        }
-    } catch (error) {
-        console.error('Login error:', error);
-        adminElements.loginError.textContent = 'Gagal terhubung ke server';
-    } finally {
-        adminElements.loginBtn.disabled = false;
-        adminElements.loginText.style.display = 'block';
-        adminElements.loginSpinner.style.display = 'none';
-    }
-}
-
-function logout() {
-    sessionStorage.removeItem(ADMIN_CONFIG.SESSION_KEY);
-    showLogin();
-}
-
-function showLogin() {
-    adminElements.loginSection.style.display = 'flex';
-    adminElements.dashboardSection.style.display = 'none';
-    adminElements.logoutBtn.style.display = 'none';
-    adminElements.passwordInput.value = '';
-    adminElements.loginError.textContent = '';
-}
-
-function showDashboard() {
-    adminElements.loginSection.style.display = 'none';
-    adminElements.dashboardSection.style.display = 'block';
-    adminElements.logoutBtn.style.display = 'flex';
-    loadConfig();
-}
 
 // ============================================
 // Subscriptions CRUD
@@ -177,10 +128,10 @@ function showDashboard() {
 
 async function loadConfig() {
     try {
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?action=getConfig`);
-        const result = await response.json();
+        const result = await api('getConfig');
         if (result.success) {
             netflixPassword = result.netflixPassword || '';
+            renderSettings(result);
         }
     } catch (error) {
         console.error('Failed to load config:', error);
@@ -196,11 +147,11 @@ async function loadSubscriptions() {
     `;
 
     try {
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?action=getSubscriptions`);
-        const result = await response.json();
+        const result = await api('getSubscriptions');
 
         if (result.success) {
             subscriptions = result.data || [];
+            accountPayments = result.accountPayments || {};
             renderSubscriptions();
         } else {
             throw new Error(result.error || 'Gagal memuat data');
@@ -307,8 +258,7 @@ function renderSubscriptions() {
             groupRevenue += parseInt(price);
         });
 
-        const paymentKey = `netflix_payment_${email}`;
-        const lastPaymentDate = localStorage.getItem(paymentKey);
+        const lastPaymentDate = accountPayments[email];
         const subscriptionCost = 186000;
 
         let paymentBadge = '';
@@ -674,24 +624,7 @@ async function handleSubmit(event) {
 
     try {
         const action = isEditing ? 'updateSubscription' : 'addSubscription';
-        // Use GET with URL params to avoid CORS issues
-        const params = new URLSearchParams({
-            action: action,
-            id: data.id,
-            email: data.email,
-            name: data.profileName,
-            phone: data.phone || '',
-            pin: data.pin || '',
-            dueDate: data.dueDate,
-            notes: data.notes || '',
-            profileType: data.profileType,
-            slotNumber: data.slotNumber || '',
-            isSlotOwner: data.isSlotOwner || 'true',
-            price: data.price
-        });
-
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?${params.toString()}`);
-        const result = await response.json();
+        const result = await api(action, { ...data, name: data.profileName });
 
         if (result.success) {
             showToast(isEditing ? 'Member berhasil diupdate!' : 'Member berhasil ditambahkan!');
@@ -732,8 +665,7 @@ function hideConfirm() {
 
 async function performDelete(id) {
     try {
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?action=deleteSubscription&id=${id}`);
-        const result = await response.json();
+        const result = await api('deleteSubscription', { id });
 
         if (result.success) {
             showToast('Member berhasil dihapus!');
@@ -911,8 +843,7 @@ async function markAsPaid(id) {
     if (!confirm('Tandai sudah bayar? Jatuh tempo akan ditambah 1 bulan.')) return;
 
     try {
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?action=markAsPaid&id=${id}`);
-        const result = await response.json();
+        const result = await api('markAsPaid', { id });
 
         if (result.success) {
             showToast(`✅ Pembayaran dicatat! Jatuh tempo baru: ${formatDate(result.newDueDate)}`);
@@ -1204,161 +1135,39 @@ Terima kasih! 🙏
 _Netflix Access Hub_`;
 }
 
-/**
- * Kirim pesan WhatsApp via Backend (Google Apps Script)
- * Ini menghindari masalah CORS dengan memanggil backend
- */
+/** Kirim pengingat WhatsApp lewat server (token Fonnte tidak pernah sampai ke browser). */
 async function sendWhatsAppReminder(member) {
-    if (!member.phone) {
-        console.log(`Skip reminder for ${member.profileName}: No phone number`);
-        return { success: false, error: 'No phone number' };
-    }
-
+    if (!member.phone) return { success: false, error: 'Nomor WhatsApp belum diisi' };
     try {
-        // Panggil backend Google Apps Script untuk kirim WA
-        const params = new URLSearchParams({
-            action: 'sendWhatsAppReminder',
-            phone: member.phone,
-            name: member.profileName || 'Pelanggan',
-            dueDate: member.dueDate
-        });
-
-        const response = await fetch(`${ADMIN_CONFIG.API_URL}?${params.toString()}`);
-        const result = await response.json();
-
-        console.log(`Reminder sent to ${member.profileName}:`, result);
-
-        return { success: result.success, result };
+        return await api('sendWhatsAppReminder', { id: member.id });
     } catch (error) {
-        console.error(`Failed to send reminder to ${member.profileName}:`, error);
         return { success: false, error: error.message };
     }
 }
 
-/**
- * Dapatkan member yang perlu diingatkan
- */
-function getMembersNeedingReminder() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    return subscriptions.filter(member => {
-        if (!member.phone) return false;
-
-        const dueDate = new Date(member.dueDate);
-        dueDate.setHours(0, 0, 0, 0);
-
-        const diffDays = Math.ceil((dueDate - today) / (1000 * 60 * 60 * 24));
-
-        // STRICT RULE: Hanya kirim saat jatuh tempo (0), H+1 (-1) sampai H+5 (-5)
-        // diffDays 0 = Hari Ini
-        // diffDays -1 = Lewat 1 hari
-        // ...
-        // diffDays -5 = Lewat 5 hari
-        // diffDays -6 = Lewat 6 hari (STOP)
-        return diffDays <= 0 && diffDays >= -5;
-    });
+function localToday() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 }
 
-/**
- * Cek apakah pengingat sudah dikirim hari ini untuk member tertentu
- */
 function hasReminderSentToday(memberId) {
-    const key = `${FONNTE_CONFIG.AUTO_REMINDER.reminderKey}_${memberId}`;
-    const lastSent = localStorage.getItem(key);
-
-    if (!lastSent) return false;
-
-    const lastSentDate = new Date(lastSent);
-    const today = new Date();
-
-    const isSameDay = lastSentDate.toDateString() === today.toDateString();
-
-    // Debug log (can be removed later)
-    if (isSameDay) {
-        // console.log(`[Reminder Check] Already sent today for ${memberId}`);
-    }
-
-    return isSameDay;
+    const member = subscriptions.find(s => s.id === memberId);
+    return !!member && member.lastReminder === localToday();
 }
 
-/**
- * Tandai pengingat sudah dikirim
- */
-function markReminderSent(memberId) {
-    const key = `${FONNTE_CONFIG.AUTO_REMINDER.reminderKey}_${memberId}`;
-    localStorage.setItem(key, new Date().toISOString());
-}
-
-/**
- * Kirim pengingat otomatis ke semua member yang perlu diingatkan
- */
-async function sendAutoReminders() {
-    if (!FONNTE_CONFIG.AUTO_REMINDER.enabled) {
-        console.log('Auto reminder is disabled');
-        return;
-    }
-
-    const membersToRemind = getMembersNeedingReminder();
-
-    if (membersToRemind.length === 0) {
-        console.log('No members need reminder today');
-        return;
-    }
-
-    let sentCount = 0;
-    let skipCount = 0;
-
-    for (const member of membersToRemind) {
-        // Skip jika sudah dikirim hari ini
-        if (hasReminderSentToday(member.id)) {
-            console.log(`Skip: Already sent reminder to ${member.profileName} today`);
-            skipCount++;
-            continue;
-        }
-
-        const result = await sendWhatsAppReminder(member);
-
-        if (result.success) {
-            markReminderSent(member.id);
-            sentCount++;
-        }
-
-        // Delay 2 detik antar pesan untuk menghindari rate limit
-        await new Promise(resolve => setTimeout(resolve, 2000));
-    }
-
-    if (sentCount > 0) {
-        showToast(`✅ ${sentCount} pengingat tagihan terkirim via WhatsApp`);
-    }
-
-    console.log(`Auto reminder completed: ${sentCount} sent, ${skipCount} skipped`);
-}
-
-/**
- * Manual: Kirim pengingat ke member tertentu
- */
+/** Manual: kirim pengingat ke member tertentu */
 async function sendManualReminder(memberId) {
     const member = subscriptions.find(s => s.id === memberId);
-    if (!member) {
-        showToast('Member tidak ditemukan', true);
-        return;
-    }
-
-    if (!member.phone) {
-        showToast('Nomor WhatsApp belum diisi untuk member ini', true);
-        return;
-    }
+    if (!member) return showToast('Member tidak ditemukan', true);
 
     showToast('Mengirim pengingat...');
-
     const result = await sendWhatsAppReminder(member);
 
     if (result.success) {
-        markReminderSent(member.id);
-        showToast(`✅ Pengingat berhasil dikirim ke ${member.profileName}`);
+        member.lastReminder = localToday();
+        showToast(`Pengingat berhasil dikirim ke ${member.profileName}`);
+        if (document.getElementById('reminder-list')) filterReminderList();
     } else {
-        showToast(`❌ Gagal mengirim: ${result.error}`, true);
+        showToast(`Gagal mengirim: ${result.error}`, true);
     }
 }
 
@@ -1509,63 +1318,21 @@ function handleGoogleSignInClick() {
     showLoginError('Memuat Google Sign-In... silakan klik lagi dalam beberapa detik.');
 }
 
-async function loginWithEmailKV(email) {
-    if (!email) {
-        showLoginError('Email Google tidak ditemukan.');
-        return;
-    }
-
+async function handleGoogleCredentialResponse(response) {
     setLoginLoading(true);
     showLoginError('');
-
     try {
-        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: email })
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-            sessionStorage.setItem(ADMIN_CONFIG.SESSION_KEY, JSON.stringify({
-                email: result.email,
-                token: result.token
-            }));
-            showDashboard();
-            loadSubscriptions().then(() => {
-                setTimeout(() => {
-                    sendAutoReminders();
-                }, 2000);
-            });
-            showToast(`Selamat datang, ${result.email}!`);
-        } else {
-            showLoginError(result.error || `Akses ditolak: Email ${email} tidak memiliki izin akses Admin.`);
-        }
+        // Token Google diverifikasi di server, bukan di browser.
+        const result = await api('login', { credential: response.credential });
+        if (!result.success) return showLoginError(result.error || 'Akses ditolak.');
+        showDashboard();
+        loadSubscriptions();
+        showToast(`Selamat datang, ${result.email}!`);
     } catch (err) {
         console.error('Login error:', err);
-        showLoginError('Gagal terhubung ke Cloudflare Worker API.');
+        showLoginError('Gagal terhubung ke server.');
     } finally {
         setLoginLoading(false);
-    }
-}
-
-function handleGoogleCredentialResponse(response) {
-    try {
-        // Decode JWT token dari Google
-        const base64Url = response.credential.split('.')[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function (c) {
-            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-        }).join(''));
-
-        const payload = JSON.parse(jsonPayload);
-        if (payload && payload.email) {
-            loginWithEmailKV(payload.email.toLowerCase());
-        }
-    } catch (e) {
-        console.error('JWT Decode Error:', e);
-        showLoginError('Gagal membaca kredensial Google.');
     }
 }
 
@@ -1612,10 +1379,15 @@ function showDashboard() {
     if (adminElements.dashboardSection) adminElements.dashboardSection.style.display = 'block';
     const actions = document.getElementById('admin-actions');
     if (actions) actions.style.display = 'flex';
+    loadConfig();
 }
 
-function logout() {
-    sessionStorage.removeItem(ADMIN_CONFIG.SESSION_KEY);
+async function logout() {
+    try { await api('logout'); } catch (e) { /* tetap keluar di tampilan */ }
+    subscriptions = [];
+    accountPayments = {};
+    netflixPassword = '';
+    adminElements.subscriptionsContainer.innerHTML = '';
     showLogin();
     showToast('Berhasil logout');
 }
@@ -1664,12 +1436,11 @@ async function loadAdminEmailsList() {
     listContainer.innerHTML = '<div class="text-xs text-netflix-gray italic">Memuat data...</div>';
 
     try {
-        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/allowed-emails`);
-        const result = await response.json();
+        const result = await api('getAdmins');
 
         if (result.success && result.emails) {
             if (result.emails.length === 0) {
-                listContainer.innerHTML = '<div class="text-xs text-netflix-gray">Belum ada email terdaftar di KV.</div>';
+                listContainer.innerHTML = '<div class="text-xs text-netflix-gray">Belum ada email terdaftar.</div>';
                 return;
             }
 
@@ -1695,11 +1466,11 @@ async function loadAdminEmailsList() {
             });
             listContainer.innerHTML = html;
         } else {
-            listContainer.innerHTML = '<div class="text-xs text-red-400">Gagal memuat data KV.</div>';
+            listContainer.innerHTML = '<div class="text-xs text-red-400">Gagal memuat data.</div>';
         }
     } catch (e) {
         console.error('Error loading admin emails:', e);
-        listContainer.innerHTML = '<div class="text-xs text-red-400">Gagal koneksi ke Cloudflare Worker.</div>';
+        listContainer.innerHTML = '<div class="text-xs text-red-400">Gagal terhubung ke server.</div>';
     }
 }
 
@@ -1711,12 +1482,7 @@ async function handleAddAdminEmail(event) {
     if (!newEmail) return;
 
     try {
-        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/add-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: newEmail })
-        });
-        const result = await response.json();
+        const result = await api('addAdmin', { email: newEmail });
 
         if (result.success) {
             showToast(result.message || 'Email berhasil ditambahkan');
@@ -1726,7 +1492,7 @@ async function handleAddAdminEmail(event) {
             showToast(result.error || 'Gagal menambahkan email', true);
         }
     } catch (e) {
-        showToast('Gagal koneksi ke Worker', true);
+        showToast('Gagal terhubung ke server', true);
     }
 }
 
@@ -1734,12 +1500,7 @@ async function handleRemoveAdminEmail(email) {
     if (!confirm(`Hapus ${email} dari daftar admin?`)) return;
 
     try {
-        const response = await fetch(`${ADMIN_CONFIG.WORKER_URL}/api/admin/remove-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: email })
-        });
-        const result = await response.json();
+        const result = await api('removeAdmin', { email: email });
 
         if (result.success) {
             showToast(result.message || 'Email dihapus');
@@ -1748,7 +1509,55 @@ async function handleRemoveAdminEmail(email) {
             showToast(result.error || 'Gagal menghapus email', true);
         }
     } catch (e) {
-        showToast('Gagal koneksi ke Worker', true);
+        showToast('Gagal terhubung ke server', true);
+    }
+}
+
+// ============================================
+// Pengaturan
+// ============================================
+
+function renderSettings(config) {
+    const auto = document.getElementById('set-auto-reminder');
+    if (!auto) return;
+    auto.checked = config.autoReminder;
+    document.getElementById('set-netflix-password').placeholder = config.netflixPassword ? 'Tersimpan, isi untuk mengganti' : 'Belum diisi';
+    document.getElementById('set-fonnte-token').placeholder = config.fonnteReady ? 'Tersimpan, isi untuk mengganti' : 'Belum diisi';
+}
+
+async function saveSettings(event) {
+    event.preventDefault();
+    const pass = document.getElementById('set-netflix-password');
+    const token = document.getElementById('set-fonnte-token');
+    try {
+        const result = await api('saveConfig', {
+            netflixPassword: pass.value,
+            fonnteToken: token.value,
+            autoReminder: document.getElementById('set-auto-reminder').checked
+        });
+        if (!result.success) throw new Error(result.error);
+        pass.value = '';
+        token.value = '';
+        await loadConfig();
+        showToast('Pengaturan disimpan');
+    } catch (error) {
+        showToast('Gagal menyimpan: ' + error.message, true);
+    }
+}
+
+async function importSheet() {
+    const info = document.getElementById('import-result');
+    info.textContent = 'Mengambil data dari spreadsheet lama...';
+    try {
+        const r = await api('importSheet');
+        if (!r.success) throw new Error(r.error);
+        info.textContent = `Total ${r.total}, masuk ${r.added}, sudah ada ${r.existing}, gagal ${r.failed.length}.`
+            + (r.failed.length ? ' ' + r.failed.join('; ') : '')
+            + (r.password ? '' : ' Password Netflix tidak ikut terbaca, isi manual.');
+        loadSubscriptions();
+        loadConfig();
+    } catch (error) {
+        info.textContent = 'Gagal: ' + error.message;
     }
 }
 
@@ -1756,15 +1565,15 @@ async function handleRemoveAdminEmail(email) {
 // Initialize
 // ============================================
 
-// Check if already logged in
-if (sessionStorage.getItem(ADMIN_CONFIG.SESSION_KEY)) {
-    showDashboard();
-    loadSubscriptions().then(() => {
-        // Jalankan auto reminder setelah data dimuat
-        setTimeout(() => {
-            sendAutoReminders();
-        }, 2000);
-    });
-} else {
+(async function init() {
     showLogin();
-}
+    try {
+        const session = await api('me');
+        if (session.success) {
+            showDashboard();
+            loadSubscriptions();
+        }
+    } catch (e) {
+        showLoginError('Gagal terhubung ke server.');
+    }
+})();
