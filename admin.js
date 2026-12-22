@@ -892,7 +892,7 @@ function getProfileDetailMessage(member, effectivePin) {
         `PIN Profil: ${effectivePin || '-'}\n` +
         `Akun aktif hingga: ${formattedDate}\n\n` +
         `Jika nanti Kakak membutuhkan kode OTP atau ingin memperbarui pengaturan Household, Kakak bisa langsung mengakses server otomatis kami yang beroperasi 24 jam di:\n` +
-        `https://netflix.harisdevlab.my.id/\n\n` +
+        `https://netflixhub.harisdevlab.my.id/\n\n` +
         `Sistemnya berjalan otomatis, jadi bisa dipakai kapan pun saat dibutuhkan.\n\n` +
         `Terima kasih sudah percaya sama layanan kami, Kakak. Semoga akun Netflix-nya nyaman dipakai dan bebas hambatan. ✨`
     );

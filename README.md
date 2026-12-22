@@ -21,7 +21,7 @@ Dashboard untuk menampilkan kode akses Netflix secara otomatis dari Gmail.
 
 1. Push ke repository
 2. Settings → Pages → Deploy from branch (main)
-3. Akses: `https://netflix.harisdevlab.my.id/`
+3. Akses: `https://netflixhub.harisdevlab.my.id/`
 
 ## 📁 Files
 
