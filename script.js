@@ -209,7 +209,14 @@ async function loadLoginApprovals() {
 }
 
 function activeApprovals() {
-    return loginApprovals.filter(x => Date.now() - new Date(x.date) < APPROVAL_TTL);
+    // Satu kartu per perangkat dan akun: data sudah urut terbaru, jadi yang pertama yang dipakai.
+    const seen = new Set();
+    return loginApprovals.filter(x => {
+        const key = `${x.account}|${x.device}`;
+        if (Date.now() - new Date(x.date) >= APPROVAL_TTL || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
 }
 
 /**
