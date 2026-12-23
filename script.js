@@ -18,6 +18,8 @@ const CONFIG = {
 // State
 // ============================================
 let allData = { otpCodes: [], householdLinks: [] };
+let loginApprovals = [];
+const APPROVAL_TTL = 15 * 60 * 1000; // link dari Netflix hangus setelah 15 menit
 
 // ============================================
 // DOM Elements
@@ -50,6 +52,8 @@ async function fetchData() {
     if (elements.refreshIcon) {
         elements.refreshIcon.classList.add('animate-spin');
     }
+
+    loadLoginApprovals();
 
     let lastError = null;
 
@@ -100,7 +104,8 @@ async function fetchData() {
         showToast('Gagal memuat data. Cek console untuk detail.', true);
     }
 
-    showEmpty();
+    if (activeApprovals().length) renderCards({ otpCodes: [], householdLinks: [] });
+    else showEmpty();
 
     if (elements.refreshIcon) {
         elements.refreshIcon.classList.remove('animate-spin');
@@ -189,10 +194,36 @@ function showEmpty() {
 }
 
 /**
+ * Permintaan masuk diambil lewat jalur cepat terpisah, supaya tidak menunggu data utama.
+ */
+async function loadLoginApprovals() {
+    try {
+        const url = CONFIG.API_URLS.find(u => u.includes('script.google.com'));
+        const result = await (await fetch(`${url}?action=loginApprovals`)).json();
+        if (!result.success || !Array.isArray(result.data)) return;
+        loginApprovals = result.data.filter(x => /^https:\/\/www\.netflix\.com\/ilum\?/.test(x.link));
+        if (activeApprovals().length) renderCards(allData);
+    } catch (error) {
+        console.error('Gagal memuat permintaan masuk:', error);
+    }
+}
+
+function activeApprovals() {
+    return loginApprovals.filter(x => Date.now() - new Date(x.date) < APPROVAL_TTL);
+}
+
+/**
  * Render cards based on data
  */
 function renderCards(data, searchQuery = '') {
-    const cards = [];
+    const cards = activeApprovals().map(item => ({
+        type: 'loginApproval',
+        account: item.account,
+        device: item.device,
+        link: item.link,
+        date: item.date,
+        sortDate: new Date(item.date)
+    }));
 
     // Filter and add OTP codes
     data.otpCodes.forEach(otp => {
@@ -282,7 +313,9 @@ function renderCards(data, searchQuery = '') {
     // Render new cards
     displayCards.forEach(card => {
         let cardHtml;
-        if (card.type === 'otp') {
+        if (card.type === 'loginApproval') {
+            cardHtml = createLoginApprovalCard(card);
+        } else if (card.type === 'otp') {
             cardHtml = createOTPCard(card);
         } else if (card.type === 'tempAccess') {
             cardHtml = createTempAccessCard(card);
@@ -330,6 +363,33 @@ function createOTPCard(item) {
                             <span class="material-symbols-outlined text-[16px]">content_copy</span>
                         </button>
                     </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * Kartu persetujuan masuk dari perangkat baru (TV)
+ */
+function createLoginApprovalCard(item) {
+    return `
+        <div class="group relative bg-surface-dark rounded-lg border border-white/5 border-l-4 border-l-purple-500 shadow-lg overflow-hidden hover:bg-surface-hover transition-all duration-300">
+            <div class="p-3 relative z-10">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-[10px] font-bold text-purple-400 tracking-widest uppercase">PERMINTAAN MASUK</span>
+                            <span class="text-[9px] text-netflix-gray/60">${formatTimeAgo(item.date)}</span>
+                        </div>
+                        <div class="text-xs font-semibold text-white truncate">${escapeHtml(item.device || 'Perangkat baru')}</div>
+                        <div class="text-[10px] text-netflix-gray truncate">${escapeHtml(formatAccountName(item.account))}</div>
+                        <div class="mt-1 text-[10px] text-purple-300">Setujui hanya kalau ini perangkat Kakak. Link hangus setelah 15 menit.</div>
+                    </div>
+                    <a href="${escapeHtml(item.link).replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 px-3 py-2 bg-purple-500/10 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/20 hover:border-purple-600 rounded-md transition-all duration-200 text-xs font-semibold active:scale-95 whitespace-nowrap">
+                        <span class="material-symbols-outlined text-[16px]">tv</span>
+                        Setujui Masuk
+                    </a>
                 </div>
             </div>
         </div>
